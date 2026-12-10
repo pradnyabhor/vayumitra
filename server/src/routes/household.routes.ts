@@ -2,140 +2,94 @@ import { Router, Request, Response, NextFunction } from "express";
 import { Container } from "../container.js";
 import { createAuthMiddleware } from "../middleware/auth.js";
 import { requirePermission } from "../middleware/requirePermission.js";
-import { ValidationError } from "../services/errors.js";
+import { createRateLimiter } from "../middleware/rateLimit.js";
 import {
   UpdateHouseholdRequestSchema,
   CreateInvitationRequestSchema,
   JoinInvitationRequestSchema,
   InvitationScopeType,
 } from "shared";
+import {
+  extractStepUpPassword,
+  requireAuthContext,
+  verifyConfirmationHeader,
+} from "./routeContext.js";
 
-function extractStepUpPassword(req: Request): string | undefined {
-  const b = (req.body ?? {}) as Record<string, unknown>;
-  const queryPass =
-    typeof req.query["stepUpPassword"] === "string" ? req.query["stepUpPassword"] : undefined;
-  return (
-    (req.headers["x-step-up-password"] as string | undefined) ??
-    (typeof b.password === "string" ? b.password : undefined) ??
-    (typeof b.stepUpPassword === "string" ? b.stepUpPassword : undefined) ??
-    queryPass
-  );
-}
-
-function verifyConfirmation(req: Request): void {
-  const confirmHeader = req.headers["x-confirm-action"];
-  const b = (req.body ?? {}) as Record<string, unknown>;
-  const queryConfirm = req.query["confirmAction"] === "true";
-  if (confirmHeader !== "true" && b.confirmAction !== true && !queryConfirm) {
-    throw new ValidationError(
-      "Sensitive operation requires confirmation header 'x-confirm-action: true' or body field 'confirmAction: true'",
-    );
-  }
-}
-
-export function createHouseholdRouter(c: Container): Router {
-  const router = Router();
-  const auth = createAuthMiddleware(c.authService);
-
-  // Export household data (Sensitive operation: requires step-up password and confirmation)
-  router.all(
+function registerExportAndReadRoutes(
+  router: Router,
+  c: Container,
+  auth: ReturnType<typeof createAuthMiddleware>,
+  sensitiveLimiter: ReturnType<typeof createRateLimiter>,
+): void {
+  router.post(
     ["/export", "/profile/export"],
     auth,
+    sensitiveLimiter,
     requirePermission("READ"),
     async (req: Request, res: Response, next: NextFunction) => {
       try {
-        verifyConfirmation(req);
+        verifyConfirmationHeader(req);
         const stepUpPassword = extractStepUpPassword(req);
-        if (!stepUpPassword) {
-          throw new ValidationError(
-            "Step-up password confirmation required in 'x-step-up-password' header or 'stepUpPassword' field",
+        const { userId, householdId } = requireAuthContext(req);
+        res
+          .status(200)
+          .json(
+            await c.householdService.exportHouseholdData(
+              householdId,
+              userId,
+              req.correlationId,
+              stepUpPassword,
+            ),
           );
-        }
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
 
-        const data = await c.householdService.exportHouseholdData(
-          req.household!.id,
-          req.user!.id,
-          req.correlationId,
-          stepUpPassword,
+  router.get(["/", "/profile"], auth, requirePermission("READ"), async (req, res, next) => {
+    try {
+      const { userId, householdId } = requireAuthContext(req);
+      res.status(200).json(await c.householdService.getHousehold(householdId, userId));
+    } catch (err) {
+      next(err);
+    }
+  });
+}
+
+function registerUpdateAndDeleteRoutes(
+  router: Router,
+  c: Container,
+  auth: ReturnType<typeof createAuthMiddleware>,
+  sensitiveLimiter: ReturnType<typeof createRateLimiter>,
+): void {
+  router.patch(["/", "/profile"], auth, requirePermission("UPDATE"), async (req, res, next) => {
+    try {
+      const updates = UpdateHouseholdRequestSchema.parse(req.body);
+      const { userId, householdId } = requireAuthContext(req);
+      res
+        .status(200)
+        .json(
+          await c.householdService.updateHousehold(householdId, updates, userId, req.correlationId),
         );
-        res.status(200).json(data);
-      } catch (err) {
-        next(err);
-      }
-    },
-  );
-
-  // Join invitation (authenticated user)
-  router.post(
-    "/invitations/join",
-    auth,
-    async (req: Request, res: Response, next: NextFunction) => {
-      try {
-        const parsed = JoinInvitationRequestSchema.parse(req.body);
-        const result = await c.invitationService.acceptInvitation(
-          parsed.token,
-          req.user!.id,
-          req.correlationId,
-        );
-        res.status(200).json(result);
-      } catch (err) {
-        next(err);
-      }
-    },
-  );
-
-  // Household Profile
-  router.get(
-    ["/", "/profile"],
-    auth,
-    requirePermission("READ"),
-    async (req: Request, res: Response, next: NextFunction) => {
-      try {
-        const profile = await c.householdService.getHousehold(req.household!.id, req.user!.id);
-        res.status(200).json(profile);
-      } catch (err) {
-        next(err);
-      }
-    },
-  );
-
-  router.patch(
-    ["/", "/profile"],
-    auth,
-    requirePermission("UPDATE"),
-    async (req: Request, res: Response, next: NextFunction) => {
-      try {
-        const updates = UpdateHouseholdRequestSchema.parse(req.body);
-        const updated = await c.householdService.updateHousehold(
-          req.household!.id,
-          updates,
-          req.user!.id,
-          req.correlationId,
-        );
-        res.status(200).json(updated);
-      } catch (err) {
-        next(err);
-      }
-    },
-  );
+    } catch (err) {
+      next(err);
+    }
+  });
 
   router.delete(
     ["/", "/profile"],
     auth,
+    sensitiveLimiter,
     requirePermission("DELETE"),
     async (req: Request, res: Response, next: NextFunction) => {
       try {
-        verifyConfirmation(req);
+        verifyConfirmationHeader(req);
         const stepUpPassword = extractStepUpPassword(req);
-        if (!stepUpPassword) {
-          throw new ValidationError(
-            "Step-up password confirmation required in 'x-step-up-password' header or 'stepUpPassword' field",
-          );
-        }
-
+        const { userId, householdId } = requireAuthContext(req);
         await c.householdService.deleteHousehold(
-          req.household!.id,
-          req.user!.id,
+          householdId,
+          userId,
           req.correlationId,
           stepUpPassword,
         );
@@ -145,33 +99,36 @@ export function createHouseholdRouter(c: Container): Router {
       }
     },
   );
+}
 
-  // Members
-  router.get(
-    "/members",
-    auth,
-    requirePermission("READ"),
-    async (req: Request, res: Response, next: NextFunction) => {
-      try {
-        const members = await c.householdService.listMembers(req.household!.id, req.user!.id);
-        res.status(200).json(members);
-      } catch (err) {
-        next(err);
-      }
-    },
-  );
+function registerMemberRoutes(
+  router: Router,
+  c: Container,
+  auth: ReturnType<typeof createAuthMiddleware>,
+  sensitiveLimiter: ReturnType<typeof createRateLimiter>,
+): void {
+  router.get("/members", auth, requirePermission("READ"), async (req, res, next) => {
+    try {
+      const { userId, householdId } = requireAuthContext(req);
+      res.status(200).json(await c.householdService.listMembers(householdId, userId));
+    } catch (err) {
+      next(err);
+    }
+  });
 
   router.delete(
     "/members/:targetUserId",
     auth,
+    sensitiveLimiter,
     requirePermission("REVOKE"),
     async (req: Request, res: Response, next: NextFunction) => {
       try {
-        verifyConfirmation(req);
+        verifyConfirmationHeader(req);
+        const { userId, householdId } = requireAuthContext(req);
         await c.invitationService.revokeMember(
-          req.household!.id,
+          householdId,
           String(req.params["targetUserId"]),
-          req.user!.id,
+          userId,
           req.correlationId,
         );
         res.status(204).send();
@@ -180,55 +137,72 @@ export function createHouseholdRouter(c: Container): Router {
       }
     },
   );
+}
 
-  // Invitations
-  router.post(
-    "/invitations",
-    auth,
-    requirePermission("INVITE"),
-    async (req: Request, res: Response, next: NextFunction) => {
-      try {
-        const parsed = CreateInvitationRequestSchema.parse(req.body);
-        const result = await c.invitationService.createInvitation(
-          req.household!.id,
-          req.user!.id,
-          parsed.scopes as InvitationScopeType[],
-          parsed.expiresInDays,
-          parsed.recipientEmail,
-          req.correlationId,
-        );
-        res.status(201).json(result);
-      } catch (err) {
-        next(err);
-      }
-    },
-  );
+function registerInvitationJoinAndCreateRoutes(
+  router: Router,
+  c: Container,
+  auth: ReturnType<typeof createAuthMiddleware>,
+): void {
+  router.post("/invitations/join", auth, async (req, res, next) => {
+    try {
+      const parsed = JoinInvitationRequestSchema.parse(req.body);
+      const { userId } = requireAuthContext(req);
+      res
+        .status(200)
+        .json(await c.invitationService.acceptInvitation(parsed.token, userId, req.correlationId));
+    } catch (err) {
+      next(err);
+    }
+  });
 
-  router.get(
-    "/invitations",
-    auth,
-    requirePermission("READ"),
-    async (req: Request, res: Response, next: NextFunction) => {
-      try {
-        const list = await c.invitationService.listInvitations(req.household!.id, req.user!.id);
-        res.status(200).json(list);
-      } catch (err) {
-        next(err);
-      }
-    },
-  );
+  router.post("/invitations", auth, requirePermission("INVITE"), async (req, res, next) => {
+    try {
+      const parsed = CreateInvitationRequestSchema.parse(req.body);
+      const { userId, householdId } = requireAuthContext(req);
+      const result = await c.invitationService.createInvitation(
+        householdId,
+        userId,
+        parsed.scopes as InvitationScopeType[],
+        parsed.expiresInDays,
+        parsed.recipientEmail,
+        req.correlationId,
+      );
+      res.status(201).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+}
+
+function registerInvitationListAndRevokeRoutes(
+  router: Router,
+  c: Container,
+  auth: ReturnType<typeof createAuthMiddleware>,
+  sensitiveLimiter: ReturnType<typeof createRateLimiter>,
+): void {
+  router.get("/invitations", auth, requirePermission("READ"), async (req, res, next) => {
+    try {
+      const { userId, householdId } = requireAuthContext(req);
+      res.status(200).json(await c.invitationService.listInvitations(householdId, userId));
+    } catch (err) {
+      next(err);
+    }
+  });
 
   router.delete(
     "/invitations/:id",
     auth,
+    sensitiveLimiter,
     requirePermission("REVOKE"),
     async (req: Request, res: Response, next: NextFunction) => {
       try {
-        verifyConfirmation(req);
+        verifyConfirmationHeader(req);
+        const { userId, householdId } = requireAuthContext(req);
         await c.invitationService.revokeInvitation(
-          req.household!.id,
+          householdId,
           String(req.params["id"]),
-          req.user!.id,
+          userId,
           req.correlationId,
         );
         res.status(204).send();
@@ -237,6 +211,23 @@ export function createHouseholdRouter(c: Container): Router {
       }
     },
   );
+}
+
+/** Creates the household management router with step-up auth, confirmation headers, and RBAC checks. */
+export function createHouseholdRouter(c: Container): Router {
+  const router = Router();
+  const auth = createAuthMiddleware(c.authService);
+  const sensitiveLimiter = createRateLimiter({
+    maxRequests: 20,
+    windowSeconds: 60,
+    nowMs: () => c.clock.now().getTime(),
+  });
+
+  registerExportAndReadRoutes(router, c, auth, sensitiveLimiter);
+  registerUpdateAndDeleteRoutes(router, c, auth, sensitiveLimiter);
+  registerMemberRoutes(router, c, auth, sensitiveLimiter);
+  registerInvitationJoinAndCreateRoutes(router, c, auth);
+  registerInvitationListAndRevokeRoutes(router, c, auth, sensitiveLimiter);
 
   return router;
 }

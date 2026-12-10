@@ -157,7 +157,7 @@ The codebase strictly adheres to the five SOLID design principles across all lay
    - Interfaces are small, fine-grained, and purpose-specific, ensuring clients never depend on methods they do not need:
      - [`Clock`](../server/src/core/ports/clock.ts): Exposes only `now(): Date`, keeping time consumer dependencies minimal.
      - [`AirQualityProvider`](../server/src/core/ports/airProvider.ts): Exposes only `getCurrent(loc)` and `getForecast(loc, hours)`.
-     - [`HouseholdRepository`](../server/src/repositories/ports/householdRepo.ts): Focused on household profiles, memberships, and session lifecycle.
+     - **7 Segregated Household Sub-Ports** in [`householdRepo.ts`](../server/src/repositories/ports/householdRepo.ts): `HouseholdProfileRepository`, `UserRepository`, `SessionRepository`, `MembershipRepository`, `InvitationRepository`, `ActionLogRepository`, and `AlertPreferenceRepository`. Each service (`AuthService`, `InvitationService`, `HouseholdService`, `PlanService`, `AlertService`, `AnalyticsService`) depends strictly on the minimal sub-ports it requires.
      - [`AuditRepository`](../server/src/repositories/ports/auditRepo.ts) with append-only API: Defines strictly `append()` and `list()`; omits mutative methods (`update`, `delete`) to compile-time guarantee audit immutability.
      - [`OutboxRepository`](../server/src/repositories/ports/outboxRepo.ts): Focused on queueing, transactional leasing (`acquireDispatchLock`), and batch status updates.
      - [`EmailSender`](../server/src/core/ports/emailSender.ts): Minimal single-method port `send(to, subject, body): Promise<boolean>`.
@@ -165,9 +165,9 @@ The codebase strictly adheres to the five SOLID design principles across all lay
 
 5. **Dependency Inversion Principle (DIP)**:
    - Services depend strictly on ports; [`server/src/container.ts`](../server/src/container.ts) is the single composition root that wires concrete adapters:
-     - [`server/src/core/`](../server/src/core/) has **zero** dependencies on Express, Firestore, Node.js `fs`, or external SDKs.
-     - [`server/src/services/`](../server/src/services/) depend only on abstractions ([`ports`](../server/src/core/ports/)), receiving concrete repository, provider, email, and clock adapters via dependency injection.
-     - Express routes depend on domain services and ports wired via [`container.ts`](../server/src/container.ts), never instantiating low-level adapters directly.
+     - [`server/src/core/`](../server/src/core/) has **zero** dependencies on Express, Firestore, Node.js `fs`, `new Date()`, or external SDKs.
+     - [`server/src/services/`](../server/src/services/) (including [`AnalyticsService`](../server/src/services/analytics.service.ts)) depend only on abstractions ([`ports`](../server/src/core/ports/)), receiving concrete repository, provider, email, and clock adapters via dependency injection.
+     - Express routes delegate all business rules, formula metadata, and persistence to services via [`container.ts`](../server/src/container.ts) and [`routeContext.ts`](../server/src/routes/routeContext.ts), never instantiating low-level adapters or computing domain math inline.
 
 ---
 

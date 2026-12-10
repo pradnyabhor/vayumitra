@@ -1,5 +1,6 @@
-import React from "react";
+import React, { useRef } from "react";
 import { Mail, X } from "lucide-react";
+import { useModalA11y } from "../a11y/useModalA11y";
 
 interface OutboxInspectorModalProps {
   isOpen: boolean;
@@ -7,10 +8,14 @@ interface OutboxInspectorModalProps {
 }
 
 export const OutboxInspectorModal: React.FC<OutboxInspectorModalProps> = ({ isOpen, onClose }) => {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useModalA11y(isOpen, onClose, dialogRef);
   if (!isOpen) return null;
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-labelledby="inspector-title"
@@ -27,7 +32,7 @@ export const OutboxInspectorModal: React.FC<OutboxInspectorModalProps> = ({ isOp
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-full text-slate-400 hover:text-white focus:outline-none focus:ring-1 focus:ring-amber-400"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center p-2 rounded-full text-slate-300 hover:text-white focus:outline-none focus:ring-2 focus:ring-amber-400"
             aria-label="Close Outbox Inspector"
           >
             <X className="w-5 h-5" aria-hidden="true" />

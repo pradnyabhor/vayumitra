@@ -1,6 +1,7 @@
 import React, { useRef, useEffect, useState } from "react";
 import { X, Download, Share2, Check } from "lucide-react";
 import { AirNowResponse } from "shared";
+import { useModalA11y } from "../a11y/useModalA11y";
 
 interface ShareCardModalProps {
   isOpen: boolean;
@@ -10,8 +11,10 @@ interface ShareCardModalProps {
 
 export const ShareCardModal: React.FC<ShareCardModalProps> = ({ isOpen, onClose, airData }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  useModalA11y(isOpen, onClose, dialogRef);
 
   useEffect(() => {
     if (!isOpen || !airData) return;
@@ -97,6 +100,8 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({ isOpen, onClose,
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-labelledby="share-card-title"
@@ -113,7 +118,7 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({ isOpen, onClose,
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center p-2 rounded-full text-slate-500 hover:text-slate-700 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             aria-label="Close share card dialog"
           >
             <X className="w-5 h-5" aria-hidden="true" />

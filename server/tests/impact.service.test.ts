@@ -48,4 +48,10 @@ describe("ImpactService (FR-8, Exposure & Emissions Calculations)", () => {
     });
     expect(res.familyExposure.reductionPercent).toBe(0);
   });
+
+  it("exposes structured scientific formula metadata", () => {
+    const meta = service.getFormulaMetadata();
+    expect(meta.title).toContain("VayuMitra");
+    expect(meta.models).toBeDefined();
+  });
 });

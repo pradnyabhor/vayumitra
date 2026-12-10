@@ -9,6 +9,7 @@ import { AlertService } from "../src/services/alert.service.js";
 import { AuthService } from "../src/services/auth.service.js";
 import { DemoService } from "../src/services/demo.service.js";
 import { seedDemoData } from "../src/services/demoSeed.js";
+import type { Container } from "../src/container.js";
 
 describe("DemoService (FR-20, Judge Demo Controls)", () => {
   let clock: FakeClock;
@@ -75,20 +76,21 @@ describe("DemoService (FR-20, Judge Demo Controls)", () => {
     expect(res.escalatedCount).toBeGreaterThanOrEqual(0);
   });
 
-  it("seeds demo data cleanly and safely handles repository errors", async () => {
+  it("returns synthetic demo personas and seeds demo data safely", async () => {
+    const personas = demoService.getPersonas();
+    expect(personas.length).toBe(3);
+    expect(personas.map((p) => p.id)).toEqual(["riya", "dadaji", "kulkarni"]);
+
     const communityRepo = new MemoryCommunityRepository();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const mockContainer: any = {
+    const mockContainer = {
       householdRepo,
       communityRepo,
       authService,
       clock,
-    };
+    } as unknown as Container;
     await seedDemoData(mockContainer);
 
-    // Verify error branch in seedDemoData
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const failingContainer: any = {
+    const failingContainer = {
       householdRepo: {
         createUser: async () => {
           throw new Error("Simulated seed error");
@@ -97,8 +99,7 @@ describe("DemoService (FR-20, Judge Demo Controls)", () => {
       communityRepo,
       authService,
       clock,
-    };
-    // Should catch error and not throw
+    } as unknown as Container;
     await seedDemoData(failingContainer);
   });
 });

@@ -1,6 +1,7 @@
-import React from "react";
+import React, { useRef } from "react";
 import { X, BookOpen } from "lucide-react";
 import { ImpactCalculationResponse } from "shared";
+import { useModalA11y } from "../../a11y/useModalA11y";
 
 interface CalculationDrawerProps {
   isOpen: boolean;
@@ -13,10 +14,14 @@ export const CalculationDrawer: React.FC<CalculationDrawerProps> = ({
   onClose,
   impactData,
 }) => {
+  const drawerRef = useRef<HTMLDivElement | null>(null);
+  useModalA11y(isOpen, onClose, drawerRef);
   if (!isOpen) return null;
 
   return (
     <div
+      ref={drawerRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-labelledby="calc-drawer-title"
@@ -33,7 +38,7 @@ export const CalculationDrawer: React.FC<CalculationDrawerProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center p-2 rounded-full text-slate-500 hover:text-slate-700 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             aria-label="Close calculation sheet"
           >
             <X className="w-5 h-5" aria-hidden="true" />

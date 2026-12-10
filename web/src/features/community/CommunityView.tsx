@@ -83,7 +83,7 @@ export const CommunityView: React.FC = () => {
             placeholder="Enter Join Code"
             value={joinCode}
             onChange={(e) => setJoinCode(e.target.value)}
-            className="flex-1 sm:w-36 px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 uppercase font-mono min-h-[40px]"
+            className="flex-1 sm:w-36 px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 uppercase font-mono min-h-[44px]"
           />
           <button
             type="button"
@@ -93,7 +93,7 @@ export const CommunityView: React.FC = () => {
                 setJoinCode("");
               }
             }}
-            className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 min-h-[40px] flex-shrink-0"
+            className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 min-h-[44px] flex-shrink-0"
           >
             Join
           </button>
@@ -102,11 +102,16 @@ export const CommunityView: React.FC = () => {
 
       <div className="flex items-center justify-between bg-slate-100 p-2 rounded-2xl">
         <span className="text-xs font-bold text-slate-600 px-3">View Perspective:</span>
-        <div className="flex items-center gap-1">
+        <div
+          className="flex items-center gap-1"
+          role="group"
+          aria-label="Community view perspective"
+        >
           <button
             type="button"
+            aria-pressed={!isAdmin}
             onClick={() => setIsAdmin(false)}
-            className={`px-3 py-1 rounded-xl text-xs font-bold transition-all ${
+            className={`min-h-[44px] px-3 py-1 rounded-xl text-xs font-bold transition-all ${
               !isAdmin ? "bg-white text-slate-900 shadow-xs" : "text-slate-600 hover:text-slate-900"
             }`}
           >
@@ -114,8 +119,9 @@ export const CommunityView: React.FC = () => {
           </button>
           <button
             type="button"
+            aria-pressed={isAdmin}
             onClick={() => setIsAdmin(true)}
-            className={`px-3 py-1 rounded-xl text-xs font-bold transition-all ${
+            className={`min-h-[44px] px-3 py-1 rounded-xl text-xs font-bold transition-all ${
               isAdmin ? "bg-white text-slate-900 shadow-xs" : "text-slate-600 hover:text-slate-900"
             }`}
           >

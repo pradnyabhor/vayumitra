@@ -261,4 +261,77 @@ describe("Sensitive Operation Protection (Section 9 Security & Privacy)", () => 
       .send({ stepUpPassword: "OwnerSecPassword123!" });
     expect(delRes.status).toBe(204);
   });
+
+  it("rejects step-up password transmitted via URL query parameters", async () => {
+    const queryPassRes = await request(app)
+      .post("/api/v1/household/export?stepUpPassword=OwnerSecPassword123!")
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .set("x-confirm-action", "true")
+      .send({});
+    expect(queryPassRes.status).toBe(400);
+    expect(queryPassRes.body.detail).toContain("query parameters");
+  });
+
+  it("protects community advisory draft and mass broadcast with COMMUNITY_ADMIN RBAC and confirmation header", async () => {
+    const createComm = await request(app)
+      .post("/api/v1/community")
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({ name: "Safdarjung RWA", description: "Clean air enclave" });
+    expect(createComm.status).toBe(201);
+    const commId = createComm.body.id;
+
+    // Register a non-admin regular member and join community
+    const otherUser = await request(app)
+      .post("/api/v1/auth/register")
+      .send({
+        email: "nonadmin@delhi.local",
+        password: "MemberPassword123!",
+        displayName: "Resident User",
+        householdName: "Resident House",
+        location: { name: "Delhi", lat: 28.6, lng: 77.2 },
+      });
+    await request(app)
+      .post("/api/v1/community/join")
+      .set("Authorization", `Bearer ${otherUser.body.token}`)
+      .send({ joinCode: createComm.body.joinCode });
+
+    // Non-admin cannot draft or create pledges
+    const nonAdminDraft = await request(app)
+      .post(`/api/v1/community/${commId}/advisories`)
+      .set("Authorization", `Bearer ${otherUser.body.token}`)
+      .send({ title: "Unauthorized Alert", content: "Unauthorized advisory text content" });
+    expect(nonAdminDraft.status).toBe(403);
+
+    // Admin drafts advisory
+    const adminDraft = await request(app)
+      .post(`/api/v1/community/${commId}/advisories`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({ title: "GRAP Stage IV", content: "Suspend diesel generators and outdoor sweeping." });
+    expect(adminDraft.status).toBe(201);
+    const advId = adminDraft.body.id;
+
+    // Missing confirmation header blocks broadcast approval
+    const missingConfirm = await request(app)
+      .post(`/api/v1/community/${commId}/advisories/${advId}/approve`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .send({});
+    expect(missingConfirm.status).toBe(400);
+
+    // Non-admin with confirmation header still rejected (403)
+    const nonAdminApprove = await request(app)
+      .post(`/api/v1/community/${commId}/advisories/${advId}/approve`)
+      .set("Authorization", `Bearer ${otherUser.body.token}`)
+      .set("x-confirm-action", "true")
+      .send({});
+    expect(nonAdminApprove.status).toBe(403);
+
+    // Admin with confirmation header succeeds
+    const approved = await request(app)
+      .post(`/api/v1/community/${commId}/advisories/${advId}/approve`)
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .set("x-confirm-action", "true")
+      .send({});
+    expect(approved.status).toBe(200);
+    expect(approved.body.status).toBe("APPROVED");
+  });
 });

@@ -22,9 +22,9 @@ export default defineConfig({
           statements: 100,
         },
         "src/services/**": {
-          lines: 98,
+          lines: 100,
           functions: 100,
-          statements: 98,
+          statements: 100,
         },
       },
     },

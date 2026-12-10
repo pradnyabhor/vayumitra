@@ -116,6 +116,43 @@ const SCENARIOS: Record<AirScenario, ScenarioProfile> = {
   },
 };
 
+const AQI_CATEGORY_THRESHOLDS: Array<{ max: number; category: NaqiCategory }> = [
+  { max: 50, category: "Good" },
+  { max: 100, category: "Satisfactory" },
+  { max: 250, category: "Moderate" },
+  { max: 350, category: "Poor" },
+  { max: 430, category: "Very Poor" },
+];
+
+function classifyScenarioAqi(aqi: number): NaqiCategory {
+  const match = AQI_CATEGORY_THRESHOLDS.find((t) => aqi <= t.max);
+  return match ? match.category : "Severe";
+}
+
+function buildScenarioForecastHour(
+  basePm: number,
+  nowMs: number,
+  offsetHours: number,
+): AirForecastHour {
+  const time = new Date(nowMs + offsetHours * 3600 * 1000);
+  const hourOfDay = time.getUTCHours();
+  const diurnalFactor = 1 + 0.25 * Math.sin(((hourOfDay - 3) / 24) * 2 * Math.PI);
+  const pm25 = Math.round(basePm * diurnalFactor);
+  const aqi = Math.min(500, Math.round(pm25 * 1.4));
+
+  return {
+    timeIso: time.toISOString(),
+    aqi,
+    pm25,
+    pm10: Math.round(pm25 * 1.6),
+    category: classifyScenarioAqi(aqi),
+    dominantPollutant: "PM2.5",
+    temperatureC: 18 + Math.round(6 * Math.sin(((hourOfDay - 6) / 24) * 2 * Math.PI)),
+    humidityPct: 65 - Math.round(20 * Math.sin(((hourOfDay - 6) / 24) * 2 * Math.PI)),
+    windSpeedKmh: 4 + Math.round(3 * Math.sin(((hourOfDay - 10) / 24) * 2 * Math.PI)),
+  };
+}
+
 export class ScenarioProvider implements AirQualityProvider {
   readonly name = "ScenarioProvider";
   private activeScenario: AirScenario = "Severe";
@@ -169,35 +206,12 @@ export class ScenarioProvider implements AirQualityProvider {
 
   async getForecast(loc: GeoLocation, hours: number): Promise<AirForecastResponse> {
     const current = await this.getCurrent(loc);
-    const forecastHours: AirForecastHour[] = [];
     const basePm = current.pollutants.pm25;
+    const nowMs = this.clock.nowMs();
+    const forecastHours: AirForecastHour[] = [];
 
     for (let i = 0; i < hours; i++) {
-      const time = new Date(this.clock.nowMs() + i * 3600 * 1000);
-      const hourOfDay = time.getUTCHours();
-      // Diurnal curve: peaks in morning (02:00-05:00 UTC = 07:30-10:30 IST) and evening
-      const diurnalFactor = 1 + 0.25 * Math.sin(((hourOfDay - 3) / 24) * 2 * Math.PI);
-      const pm25 = Math.round(basePm * diurnalFactor);
-      const aqi = Math.min(500, Math.round(pm25 * 1.4));
-
-      let category: NaqiCategory = "Good";
-      if (aqi > 50 && aqi <= 100) category = "Satisfactory";
-      else if (aqi > 100 && aqi <= 250) category = "Moderate";
-      else if (aqi > 250 && aqi <= 350) category = "Poor";
-      else if (aqi > 350 && aqi <= 430) category = "Very Poor";
-      else if (aqi > 430) category = "Severe";
-
-      forecastHours.push({
-        timeIso: time.toISOString(),
-        aqi: aqi,
-        pm25: pm25,
-        pm10: Math.round(pm25 * 1.6),
-        category: category,
-        dominantPollutant: "PM2.5",
-        temperatureC: 18 + Math.round(6 * Math.sin(((hourOfDay - 6) / 24) * 2 * Math.PI)),
-        humidityPct: 65 - Math.round(20 * Math.sin(((hourOfDay - 6) / 24) * 2 * Math.PI)),
-        windSpeedKmh: 4 + Math.round(3 * Math.sin(((hourOfDay - 10) / 24) * 2 * Math.PI)),
-      });
+      forecastHours.push(buildScenarioForecastHour(basePm, nowMs, i));
     }
 
     return {

@@ -1,5 +1,6 @@
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import { X, Send, Sparkles, ShieldAlert, BookOpen } from "lucide-react";
+import { useModalA11y } from "../a11y/useModalA11y";
 
 interface AskVayuSheetProps {
   isOpen: boolean;
@@ -35,6 +36,8 @@ export const AskVayuSheet: React.FC<AskVayuSheetProps> = ({ isOpen, onClose }) =
   ]);
   const [input, setInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  useModalA11y(isOpen, onClose, sheetRef);
 
   if (!isOpen) return null;
 
@@ -120,6 +123,8 @@ export const AskVayuSheet: React.FC<AskVayuSheetProps> = ({ isOpen, onClose }) =
 
   return (
     <div
+      ref={sheetRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-labelledby="ask-vayumitra-title"
@@ -145,7 +150,7 @@ export const AskVayuSheet: React.FC<AskVayuSheetProps> = ({ isOpen, onClose }) =
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center p-2 rounded-full text-slate-500 hover:text-slate-700 hover:bg-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             aria-label="Close Ask Vayu assistant"
           >
             <X className="w-5 h-5" aria-hidden="true" />

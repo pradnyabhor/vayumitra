@@ -5,21 +5,35 @@ interface RateLimitRecord {
   resetAt: number;
 }
 
-export function createRateLimiter(options: { maxRequests: number; windowSeconds: number }) {
+export interface RateLimiterOptions {
+  maxRequests: number;
+  windowSeconds: number;
+  keyGenerator?: (req: Request) => string;
+  nowMs?: () => number;
+}
+
+/**
+ * Creates a sliding-window rate limiting middleware keyed by IP or a custom per-user key extractor.
+ */
+export function createRateLimiter(options: RateLimiterOptions) {
   const store = new Map<string, RateLimitRecord>();
+  const getNowMs = options.nowMs ?? (() => Date.now());
+  const getKey =
+    options.keyGenerator ??
+    ((req: Request) => req.user?.id || req.ip || req.socket.remoteAddress || "127.0.0.1");
 
   return (req: Request, res: Response, next: NextFunction): void => {
-    const ip = req.ip || req.socket.remoteAddress || "127.0.0.1";
-    const now = Date.now();
+    const key = getKey(req);
+    const now = getNowMs();
     const windowMs = options.windowSeconds * 1000;
 
-    let record = store.get(ip);
+    let record = store.get(key);
     if (!record || now > record.resetAt) {
       record = { count: 0, resetAt: now + windowMs };
     }
 
     record.count += 1;
-    store.set(ip, record);
+    store.set(key, record);
 
     const remaining = Math.max(0, options.maxRequests - record.count);
     const retryAfterSeconds = Math.ceil((record.resetAt - now) / 1000);

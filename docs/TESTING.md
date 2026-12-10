@@ -61,6 +61,8 @@ flowchart TD
 | `tests/alert.service.test.ts`               | `services/alert.service.ts`       | Smog threshold alerts and 15-minute co-guardian escalation                     |
 | `tests/outbox.service.test.ts`              | `services/outbox.service.ts`      | Transactional outbox batching and `isDispatching` lease mutex                  |
 | `tests/audit.append-only.test.ts`           | `services/audit.service.ts`       | Immutable append-only audit trail guaranteeing zero modification of history    |
+| `tests/analytics.service.test.ts`           | `services/analytics.service.ts`   | Breathe Score, weekly ledger savings, and tenant-scoped audit queries          |
+| `tests/solid.principles.test.ts`            | `repositories/` & `container.ts`  | Programmatic verification of SRP, OCP, LSP, 7-port ISP, and DIP                |
 | `tests/requirePermission.test.ts`           | `middleware/requirePermission.ts` | 7-scope RBAC enforcement: 401, 403, and fail-closed on corrupt JSON            |
 | `tests/securityHeaders.test.ts`             | `middleware/securityHeaders.ts`   | CSP, HSTS, X-Frame-Options, Permissions-Policy headers on every response       |
 | `tests/rateLimit.test.ts`                   | `middleware/rateLimit.ts`         | Strict rate limiting on auth and per-user quotas on AI endpoints               |
@@ -82,7 +84,7 @@ flowchart TD
 | `web/tests/a11y.routes.spec.tsx`            | `web/routes`                      | Automated axe-core route accessibility gate in 3 themes at 140% font scale     |
 | `web/tests/e2e.happy-path.spec.tsx`         | `web/features`                    | End-to-end accessible happy-path flow across all signature views               |
 
-> **Total Test Suite Inventory**: **216 automated tests** across **51 test files** (193 server tests across 42 suites + 23 web tests across 9 suites), completing with **0 failures, 0 skipped, 100.0% line coverage on pure domain engines, and 99.3% line coverage on application services**.
+> **Total Test Suite Inventory**: **239 automated tests** across **54 test files** (215 server tests across 45 suites + 24 web tests across 9 suites), completing with **0 failures, 0 skipped, 100.0% line coverage on pure domain engines, and 100.0% line coverage on application services**.
 
 ---
 

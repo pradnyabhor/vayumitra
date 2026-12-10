@@ -1,13 +1,16 @@
 import { Router, Request, Response, NextFunction } from "express";
 import { Container } from "../container.js";
 import { createDemoGuard } from "../middleware/demoGuard.js";
-import { DemoScenarioRequestSchema, DemoTimeTravelRequestSchema } from "shared";
+import {
+  DemoScenarioRequestSchema,
+  DemoTimeTravelRequestSchema,
+  DemoTriggerSevereRequestSchema,
+} from "shared";
 
+/** Creates the Judge Demo Bar router (active only when `DEMO_MODE=true`). */
 export function createDemoRouter(c: Container): Router {
   const router = Router();
-  const demoGuard = createDemoGuard(c.config.DEMO_MODE);
-
-  router.use(demoGuard);
+  router.use(createDemoGuard(c.config.DEMO_MODE));
 
   router.post("/scenario", (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -35,59 +38,23 @@ export function createDemoRouter(c: Container): Router {
 
   router.post("/trigger-severe", async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const householdId = (req.body && req.body.householdId) || "demo-household";
-      const result = await c.demoService.triggerSevereSmog(householdId);
-      res.status(200).json(result);
+      const parsed = DemoTriggerSevereRequestSchema.parse(req.body ?? {});
+      res.status(200).json(await c.demoService.triggerSevereSmog(parsed.householdId));
     } catch (err) {
       next(err);
     }
   });
 
-  router.post(
-    "/trigger-grace-timeout",
-    async (_req: Request, res: Response, next: NextFunction) => {
-      try {
-        const result = await c.demoService.triggerGraceTimeout();
-        res.status(200).json(result);
-      } catch (err) {
-        next(err);
-      }
-    },
-  );
-
-  router.get("/personas", async (_req: Request, res: Response, next: NextFunction) => {
+  router.post("/trigger-grace-timeout", async (_req, res, next) => {
     try {
-      res.status(200).json({
-        personas: [
-          {
-            id: "riya",
-            name: "Riya",
-            role: "HOUSEHOLD_OWNER",
-            description:
-              "Household Owner protecting a child with asthma and elderly parents in Delhi.",
-            email: "riya@vayumitra.local",
-          },
-          {
-            id: "dadaji",
-            name: "Dadaji",
-            role: "HOUSEHOLD_MEMBER",
-            description:
-              "Elderly member (68) focused on safe morning walk hours with Hindi language.",
-            email: "dadaji@vayumitra.local",
-          },
-          {
-            id: "kulkarni",
-            name: "Mr. Kulkarni",
-            role: "COMMUNITY_ADMIN",
-            description:
-              "RWA Secretary managing community advisories, pledges, and k-anonymized impact.",
-            email: "kulkarni@vayumitra.local",
-          },
-        ],
-      });
+      res.status(200).json(await c.demoService.triggerGraceTimeout());
     } catch (err) {
       next(err);
     }
+  });
+
+  router.get("/personas", (_req: Request, res: Response) => {
+    res.status(200).json({ personas: c.demoService.getPersonas() });
   });
 
   return router;

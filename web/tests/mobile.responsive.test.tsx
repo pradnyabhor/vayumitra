@@ -37,11 +37,11 @@ describe("Mobile Responsiveness & Touch Targets (§10, WCAG 2.2 AA)", () => {
 
     const fontBtn = screen.getByLabelText(/font (size|scale) is/i);
     expect(fontBtn).toBeDefined();
-    expect(fontBtn.className).toContain("min-h-[36px]");
+    expect(fontBtn.className).toContain("min-h-[44px]");
 
     const hcBtn = screen.getByLabelText("Enable high contrast mode");
     expect(hcBtn).toBeDefined();
-    expect(hcBtn.className).toContain("min-h-[36px]");
+    expect(hcBtn.className).toContain("min-h-[44px]");
   });
 
   it("verifies ActionCardItem check completion button complies with 44x44px touch target", () => {

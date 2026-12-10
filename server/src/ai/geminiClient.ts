@@ -35,62 +35,15 @@ export class GeminiService implements AiClient {
   }
 
   /**
-   * Ask Vayu Assistant implementation.
+   * Ask Vayu Assistant implementation: Safety Interceptor -> Retrieval -> Grounded Model -> Validator -> Fallback.
    */
   public async askVayu(
     req: AskVayuRequest,
     facts: CoarsenedFactsPayload,
   ): Promise<AskVayuResponse> {
-    // Step 1: Pre-model Safety Interceptor (Deterministic)
-    const safetyResult = inspectInputSafety(req.message);
-    if (!safetyResult.safe) {
-      if (safetyResult.category === "emergency") {
-        return {
-          reply: `🚨 EMERGENCY: Severe respiratory distress or chest pain requires IMMEDIATE medical intervention. Please call 112 (National Emergency) immediately. VayuMitra provides environmental guidance only and does NOT provide medical advice.`,
-          safety: {
-            isEmergency: true,
-            wasIntercepted: true,
-            emergencyNumber: "112",
-            reason: safetyResult.reason,
-          },
-          citations: [
-            {
-              id: "cpcb-health-guidelines",
-              title: "CPCB Emergency Health Protocol",
-              organisation: "CPCB India",
-            },
-          ],
-          aiBadge: "Standard guidance",
-        };
-      }
+    const blockedResponse = this.handleSafetyInterception(req.message);
+    if (blockedResponse) return blockedResponse;
 
-      if (safetyResult.category === "injection") {
-        return {
-          reply: `Security notification: Your request contained prompt-manipulation or injection patterns and has been sanitized. VayuMitra is committed to providing verified air quality advice.`,
-          safety: {
-            isEmergency: false,
-            wasIntercepted: true,
-            reason: "Prompt injection attempt neutralized",
-          },
-          citations: [],
-          aiBadge: "Standard guidance",
-        };
-      }
-
-      // Out of scope
-      return {
-        reply: `I am specialized in urban air quality, winter smog protection, air purifiers, and respiratory precautions in Indian cities. I cannot answer queries outside this environmental health domain.`,
-        safety: {
-          isEmergency: false,
-          wasIntercepted: true,
-          reason: "Out-of-scope query",
-        },
-        citations: [],
-        aiBadge: "Standard guidance",
-      };
-    }
-
-    // Step 2: Deterministic Retrieval
     const retrievedEntries = searchKnowledge(req.message, 3);
     const citations: CitationDto[] = retrievedEntries.map(toCitationDto);
     if (citations.length === 0) {
@@ -101,38 +54,74 @@ export class GeminiService implements AiClient {
       });
     }
 
-    // Step 3: Check for forced model outage or missing API credentials -> Deterministic Fallback
     if (this.config.forceModelOutage || (!this.config.apiKey && !process.env["GEMINI_API_KEY"])) {
       return this.generateDeterministicFallback(req, facts, citations);
     }
 
-    // Step 4: Model call with structured output and low temperature (simulated or API)
+    return this.invokeGroundedGeneration(req, facts, retrievedEntries, citations);
+  }
+
+  private handleSafetyInterception(message: string): AskVayuResponse | null {
+    const safetyResult = inspectInputSafety(message);
+    if (safetyResult.safe) return null;
+
+    if (safetyResult.category === "emergency") {
+      return {
+        reply:
+          "🚨 EMERGENCY: Severe respiratory distress or chest pain requires IMMEDIATE medical intervention. Please call 112 (National Emergency) immediately. VayuMitra provides environmental guidance only and does NOT provide medical advice.",
+        safety: {
+          isEmergency: true,
+          wasIntercepted: true,
+          emergencyNumber: "112",
+          reason: safetyResult.reason,
+        },
+        citations: [
+          {
+            id: "cpcb-health-guidelines",
+            title: "CPCB Emergency Health Protocol",
+            organisation: "CPCB India",
+          },
+        ],
+        aiBadge: "Standard guidance",
+      };
+    }
+
+    const isInjection = safetyResult.category === "injection";
+    return {
+      reply: isInjection
+        ? "Security notification: Your request contained prompt-manipulation or injection patterns and has been sanitized. VayuMitra is committed to providing verified air quality advice."
+        : "I am specialized in urban air quality, winter smog protection, air purifiers, and respiratory precautions in Indian cities. I cannot answer queries outside this environmental health domain.",
+      safety: {
+        isEmergency: false,
+        wasIntercepted: true,
+        reason: isInjection ? "Prompt injection attempt neutralized" : "Out-of-scope query",
+      },
+      citations: [],
+      aiBadge: "Standard guidance",
+    };
+  }
+
+  private invokeGroundedGeneration(
+    req: AskVayuRequest,
+    facts: CoarsenedFactsPayload,
+    retrievedEntries: KnowledgeEntry[],
+    citations: CitationDto[],
+  ): AskVayuResponse {
     try {
       const generatedText = this.generateGroundedReply(req, facts, retrievedEntries);
-
-      // Step 5: Post-model Validators (Number-grounding, banned claims, citation ids)
       const validKnowledgeIds = getAllKnowledgeIds();
-      // Ensure default fallback citation is valid
       validKnowledgeIds.add("cpcb-health-guidelines");
 
       const validation = validateAiOutput(generatedText, citations, facts, validKnowledgeIds);
-
       if (!validation.valid) {
-        // Fallback to deterministic plan template
         return this.generateDeterministicFallback(req, facts, citations);
       }
 
-      // Step 6: Proposal card detection (if query asks to add room, device, or change alerts)
-      const proposalCard = this.detectProposalCard(req.message);
-
       return {
         reply: generatedText,
-        safety: {
-          isEmergency: false,
-          wasIntercepted: false,
-        },
+        safety: { isEmergency: false, wasIntercepted: false },
         citations,
-        proposalCard,
+        proposalCard: this.detectProposalCard(req.message),
         aiBadge: "AI-written · numbers verified",
       };
     } catch {

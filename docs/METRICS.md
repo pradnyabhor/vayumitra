@@ -6,9 +6,9 @@ This document records the measured engineering, performance, security, and acces
 
 ## 1. Test Suite & Coverage
 
-- **Total Unit, Integration & Security Tests**: **241 tests across 53 test files**
-  - **Server Tests**: 218 tests across 44 test suites (including explicit SOLID architectural principles verification and sensitive operation protection)
-  - **Web Tests**: 23 tests across 9 test suites (including WCAG 2.2 AA axe-core routes and e2e happy path)
+- **Total Unit, Integration & Security Tests**: **239 tests across 54 test files**
+  - **Server Tests**: 215 tests across 45 test suites (including explicit SOLID architectural principles verification and sensitive operation protection)
+  - **Web Tests**: 24 tests across 9 test suites (including WCAG 2.2 AA axe-core routes, modal Escape/focus trapping, and e2e happy path)
 - **Execution Time**: Under 5.0 seconds in test mode
 - **Zero Failures, Zero Skipped Tests**: 100% green pass rate
 
@@ -30,9 +30,10 @@ This document records the measured engineering, performance, security, and acces
 | - `core/safety.ts`                                  |    100.0%     |      96.1%      |      100.0%       |         PASS         |
 | - `core/smogDrivers.ts`                             |    100.0%     |     100.0%      |      100.0%       |         PASS         |
 | **`server/src/services/**` (Application Services)** |  **100.0%**   |    **92.6%**    |    **100.0%**     | **PASS (100% Gate)** |
-| - `services/alert.service.ts`                       |    100.0%     |      84.2%      |      100.0%       |         PASS         |
+| - `services/alert.service.ts`                       |    100.0%     |      80.8%      |      100.0%       |         PASS         |
+| - `services/analytics.service.ts`                   |    100.0%     |      75.0%      |      100.0%       |         PASS         |
 | - `services/audit.service.ts`                       |    100.0%     |     100.0%      |      100.0%       |         PASS         |
-| - `services/auth.service.ts`                        |    100.0%     |      95.8%      |      100.0%       |         PASS         |
+| - `services/auth.service.ts`                        |    100.0%     |     100.0%      |      100.0%       |         PASS         |
 | - `services/community.service.ts`                   |    100.0%     |     100.0%      |      100.0%       |         PASS         |
 | - `services/demo.service.ts`                        |    100.0%     |     100.0%      |      100.0%       |         PASS         |
 | - `services/demoSeed.ts`                            |    100.0%     |     100.0%      |      100.0%       |         PASS         |
@@ -41,6 +42,7 @@ This document records the measured engineering, performance, security, and acces
 | - `services/impact.service.ts`                      |    100.0%     |      77.8%      |      100.0%       |         PASS         |
 | - `services/invitation.service.ts`                  |    100.0%     |      97.7%      |      100.0%       |         PASS         |
 | - `services/outbox.service.ts`                      |    100.0%     |     100.0%      |      100.0%       |         PASS         |
+| - `services/passwordCrypto.ts`                      |    100.0%     |      60.0%      |      100.0%       |         PASS         |
 | - `services/plan.service.ts`                        |    100.0%     |      87.0%      |      100.0%       |         PASS         |
 | **`server/src/middleware/requestId.ts`**            |  **100.0%**   |   **100.0%**    |    **100.0%**     |         PASS         |
 

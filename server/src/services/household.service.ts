@@ -1,54 +1,63 @@
-import crypto from "node:crypto";
 import { Clock } from "../core/ports/clock.js";
-import { HouseholdRepository } from "../repositories/ports/householdRepo.js";
+import {
+  AlertPreferenceRepository,
+  HouseholdProfileRepository,
+  MembershipRepository,
+  SessionRepository,
+  UserRepository,
+} from "../repositories/ports/householdRepo.js";
 import { AuditRepository } from "../repositories/ports/auditRepo.js";
-import { ForbiddenError, NotFoundError, AuthenticationError } from "./errors.js";
+import { AuthenticationError, ForbiddenError, NotFoundError } from "./errors.js";
+import { verifyScryptPassword } from "./passwordCrypto.js";
 import { HouseholdProfile, UpdateHouseholdRequest } from "shared";
 
-function verifyScryptPassword(password: string, storedHash: string): boolean {
-  const [salt, key] = storedHash.split(":");
-  if (!salt || !key) return false;
-  const keyBuffer = Buffer.from(key, "hex");
-  const derivedKey = crypto.scryptSync(password, salt, 64);
-  if (keyBuffer.length !== derivedKey.length) return false;
-  return crypto.timingSafeEqual(keyBuffer, derivedKey);
-}
+/** Minimal ISP repository contract required by HouseholdService. */
+export type HouseholdServiceRepoPort = HouseholdProfileRepository &
+  UserRepository &
+  SessionRepository &
+  MembershipRepository &
+  AlertPreferenceRepository;
 
+/**
+ * Manages household profiles, member listings, step-up protected deletion, and data export.
+ */
 export class HouseholdService {
   constructor(
-    private householdRepo: HouseholdRepository,
+    private repo: HouseholdServiceRepoPort,
     private auditRepo: AuditRepository,
     private clock: Clock,
   ) {}
 
+  /** Returns the household profile when the caller holds an active READ scope. */
   async getHousehold(householdId: string, requestingUserId: string): Promise<HouseholdProfile> {
-    const mem = await this.householdRepo.getMembership(householdId, requestingUserId);
-    if (!mem || mem.status !== "ACTIVE" || !mem.scopes.includes("READ")) {
-      throw new ForbiddenError("You do not have permission to view this household");
-    }
-
-    const household = await this.householdRepo.getHousehold(householdId);
+    await this.requireScope(
+      householdId,
+      requestingUserId,
+      "READ",
+      "You do not have permission to view this household",
+    );
+    const household = await this.repo.getHousehold(householdId);
     if (!household) throw new NotFoundError("Household not found");
-
     return household;
   }
 
+  /** Applies validated household updates and appends an audit trail entry. */
   async updateHousehold(
     householdId: string,
     updates: UpdateHouseholdRequest,
     requestingUserId: string,
     correlationId = "system",
   ): Promise<HouseholdProfile> {
-    const mem = await this.householdRepo.getMembership(householdId, requestingUserId);
-    if (!mem || mem.status !== "ACTIVE" || !mem.scopes.includes("UPDATE")) {
-      throw new ForbiddenError("You do not have permission to update this household");
-    }
-
-    const current = await this.householdRepo.getHousehold(householdId);
+    await this.requireScope(
+      householdId,
+      requestingUserId,
+      "UPDATE",
+      "You do not have permission to update this household",
+    );
+    const current = await this.repo.getHousehold(householdId);
     if (!current) throw new NotFoundError("Household not found");
 
-    const updated = await this.householdRepo.updateHousehold(householdId, updates);
-
+    const updated = await this.repo.updateHousehold(householdId, updates);
     await this.auditRepo.append({
       tenantId: householdId,
       actorId: requestingUserId,
@@ -60,33 +69,29 @@ export class HouseholdService {
       correlationId,
       at: this.clock.now().toISOString(),
     });
-
     return updated;
   }
 
+  /** Permanently deletes a household after owner check and step-up password verification. */
   async deleteHousehold(
     householdId: string,
     requestingUserId: string,
     correlationId = "system",
     stepUpPassword?: string,
   ): Promise<void> {
-    const mem = await this.householdRepo.getMembership(householdId, requestingUserId);
-    if (!mem || mem.status !== "ACTIVE" || mem.role !== "OWNER" || !mem.scopes.includes("DELETE")) {
-      throw new ForbiddenError("Only the household owner can delete the household");
-    }
+    await this.requireOwnerRole(
+      householdId,
+      requestingUserId,
+      "Only the household owner can delete the household",
+      "DELETE",
+    );
+    await this.verifyStepUpIfProvided(requestingUserId, stepUpPassword);
 
-    if (stepUpPassword !== undefined) {
-      const user = await this.householdRepo.getUserById(requestingUserId);
-      if (!user || !verifyScryptPassword(stepUpPassword, user.passwordHash)) {
-        throw new AuthenticationError("Invalid step-up password confirmation");
-      }
-    }
-
-    const current = await this.householdRepo.getHousehold(householdId);
+    const current = await this.repo.getHousehold(householdId);
     if (!current) throw new NotFoundError("Household not found");
 
-    await this.householdRepo.deleteHousehold(householdId);
-    await this.householdRepo.deleteHouseholdSessions(householdId);
+    await this.repo.deleteHousehold(householdId);
+    await this.repo.deleteHouseholdSessions(householdId);
 
     await this.auditRepo.append({
       tenantId: householdId,
@@ -101,16 +106,13 @@ export class HouseholdService {
     });
   }
 
+  /** Lists active and revoked household memberships for authorized members. */
   async listMembers(
     householdId: string,
     requestingUserId: string,
   ): Promise<Array<{ userId: string; role: string; scopes: string[]; status: string }>> {
-    const mem = await this.householdRepo.getMembership(householdId, requestingUserId);
-    if (!mem || mem.status !== "ACTIVE" || !mem.scopes.includes("READ")) {
-      throw new ForbiddenError("Access denied");
-    }
-
-    const memberships = await this.householdRepo.listMemberships(householdId);
+    await this.requireScope(householdId, requestingUserId, "READ", "Access denied");
+    const memberships = await this.repo.listMemberships(householdId);
     return memberships.map((m) => ({
       userId: m.userId,
       role: m.role,
@@ -119,29 +121,25 @@ export class HouseholdService {
     }));
   }
 
+  /** Compiles full household JSON export after owner and step-up password checks. */
   async exportHouseholdData(
     householdId: string,
     requestingUserId: string,
     correlationId = "system",
     stepUpPassword?: string,
   ): Promise<Record<string, unknown>> {
-    const mem = await this.householdRepo.getMembership(householdId, requestingUserId);
-    if (!mem || mem.status !== "ACTIVE" || mem.role !== "OWNER") {
-      throw new ForbiddenError("Only household owner can export household data");
-    }
+    await this.requireOwnerRole(
+      householdId,
+      requestingUserId,
+      "Only household owner can export household data",
+    );
+    await this.verifyStepUpIfProvided(requestingUserId, stepUpPassword);
 
-    if (stepUpPassword !== undefined) {
-      const user = await this.householdRepo.getUserById(requestingUserId);
-      if (!user || !verifyScryptPassword(stepUpPassword, user.passwordHash)) {
-        throw new AuthenticationError("Invalid step-up password confirmation");
-      }
-    }
-
-    const current = await this.householdRepo.getHousehold(householdId);
+    const current = await this.repo.getHousehold(householdId);
     if (!current) throw new NotFoundError("Household not found");
 
-    const members = await this.householdRepo.listMemberships(householdId);
-    const alertPref = await this.householdRepo.getAlertPreference(householdId);
+    const members = await this.repo.listMemberships(householdId);
+    const alertPref = await this.repo.getAlertPreference(householdId);
 
     await this.auditRepo.append({
       tenantId: householdId,
@@ -166,5 +164,38 @@ export class HouseholdService {
       })),
       alertPreference: alertPref,
     };
+  }
+
+  private async requireScope(
+    householdId: string,
+    userId: string,
+    scope: string,
+    msg: string,
+  ): Promise<void> {
+    const mem = await this.repo.getMembership(householdId, userId);
+    if (!mem || mem.status !== "ACTIVE" || !mem.scopes.includes(scope)) {
+      throw new ForbiddenError(msg);
+    }
+  }
+
+  private async requireOwnerRole(
+    householdId: string,
+    userId: string,
+    msg: string,
+    requiredScope?: string,
+  ): Promise<void> {
+    const mem = await this.repo.getMembership(householdId, userId);
+    const missingScope = requiredScope ? !mem?.scopes.includes(requiredScope) : false;
+    if (!mem || mem.status !== "ACTIVE" || mem.role !== "OWNER" || missingScope) {
+      throw new ForbiddenError(msg);
+    }
+  }
+
+  private async verifyStepUpIfProvided(userId: string, stepUpPassword?: string): Promise<void> {
+    if (stepUpPassword === undefined) return;
+    const user = await this.repo.getUserById(userId);
+    if (!user || !verifyScryptPassword(stepUpPassword, user.passwordHash)) {
+      throw new AuthenticationError("Invalid step-up password confirmation");
+    }
   }
 }

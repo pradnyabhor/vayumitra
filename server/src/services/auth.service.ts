@@ -1,14 +1,28 @@
 import crypto from "node:crypto";
 import { Clock } from "../core/ports/clock.js";
-import { HouseholdRepository } from "../repositories/ports/householdRepo.js";
+import {
+  HouseholdProfileRepository,
+  MembershipRepository,
+  MembershipRecord,
+  SessionRepository,
+  UserRecord,
+  UserRepository,
+} from "../repositories/ports/householdRepo.js";
 import { AuditRepository } from "../repositories/ports/auditRepo.js";
 import {
-  AuthenticationError,
   AccountLockedError,
+  AuthenticationError,
   ConflictError,
   ValidationError,
 } from "./errors.js";
-import { AuthSessionResponse, UserRegisterRequest, UserLoginRequest } from "shared";
+import { hashScryptPassword, hashSha256Token, verifyScryptPassword } from "./passwordCrypto.js";
+import { AuthSessionResponse, UserLoginRequest, UserRegisterRequest } from "shared";
+
+/** Minimal ISP repository contract required by AuthService. */
+export type AuthRepoPort = HouseholdProfileRepository &
+  UserRepository &
+  SessionRepository &
+  MembershipRepository;
 
 const COMMON_PASSWORDS = new Set([
   "password",
@@ -21,211 +35,104 @@ const COMMON_PASSWORDS = new Set([
   "letmein1",
 ]);
 
+const OWNER_SCOPES = ["READ", "CREATE", "UPDATE", "DELETE", "INVITE", "REVOKE", "AUDIT"];
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * Manages user registration, authentication, lockout hardening, and bearer sessions.
+ */
 export class AuthService {
   constructor(
-    private householdRepo: HouseholdRepository,
+    private repo: AuthRepoPort,
     private auditRepo: AuditRepository,
     private clock: Clock,
   ) {}
 
+  /** Hashes a password with scrypt. */
   hashPassword(password: string): string {
-    const salt = crypto.randomBytes(16).toString("hex");
-    const derivedKey = crypto.scryptSync(password, salt, 64);
-    return `${salt}:${derivedKey.toString("hex")}`;
+    return hashScryptPassword(password);
   }
 
+  /** Verifies a password against its stored scrypt hash in constant time. */
   verifyPassword(password: string, storedHash: string): boolean {
-    const [salt, key] = storedHash.split(":");
-    if (!salt || !key) return false;
-    const keyBuffer = Buffer.from(key, "hex");
-    const derivedKey = crypto.scryptSync(password, salt, 64);
-    if (keyBuffer.length !== derivedKey.length) return false;
-    return crypto.timingSafeEqual(keyBuffer, derivedKey);
+    return verifyScryptPassword(password, storedHash);
   }
 
+  /** Hashes a session token using SHA-256. */
   hashToken(token: string): string {
-    return crypto.createHash("sha256").update(token).digest("hex");
+    return hashSha256Token(token);
   }
 
+  /** Registers a new household owner account and starts a 30-day session. */
   async register(req: UserRegisterRequest, correlationId = "system"): Promise<AuthSessionResponse> {
-    if (req.password.length < 8) {
-      throw new ValidationError("Password must be at least 8 characters");
-    }
-    if (COMMON_PASSWORDS.has(req.password.toLowerCase())) {
-      throw new ValidationError("Password is too common or easily guessed");
-    }
-
-    const existingUser = await this.householdRepo.getUserByEmail(req.email);
-    if (existingUser) {
+    this.validateNewPassword(req.password);
+    if (await this.repo.getUserByEmail(req.email)) {
       throw new ConflictError("An account with this email already exists");
     }
 
     const userId = crypto.randomUUID();
     const householdId = crypto.randomUUID();
-    const passwordHash = this.hashPassword(req.password);
-
-    await this.householdRepo.createUser({
+    await this.repo.createUser({
       id: userId,
       email: req.email,
-      passwordHash,
+      passwordHash: this.hashPassword(req.password),
       displayName: req.displayName,
     });
 
-    const household = await this.householdRepo.createHousehold(
-      {
-        id: householdId,
-        name: req.householdName,
-        location: req.location,
-        members: [
-          {
-            id: crypto.randomUUID(),
-            name: req.displayName,
-            ageGroup: "adult",
-            sensitiveFlags: {
-              child: false,
-              olderAdult: false,
-              respiratoryCondition: false,
-              pregnancy: false,
-            },
-            commuteMode: "metro",
-            commuteDistanceKm: 10,
-          },
-        ],
-        rooms: [
-          {
-            id: crypto.randomUUID(),
-            name: "Living Room",
-            volumeM3: 45,
-            hasPurifier: true,
-            purifierCadrM3h: 300,
-            windowsHabit: "closed",
-          },
-        ],
-        cookingFuel: "lpg",
-        aiPersonalizationConsent: true,
-        shareWithCommunityConsent: false,
-        preferredLanguage: "en",
-      },
+    const household = await this.repo.createHousehold(
+      this.buildDefaultHousehold(householdId, req),
       userId,
     );
-
-    const token = crypto.randomBytes(32).toString("hex");
-    const tokenHash = this.hashToken(token);
-    const expiresAt = new Date(this.clock.now().getTime() + 30 * 24 * 60 * 60 * 1000); // 30 days
-
-    await this.householdRepo.createSession({
-      tokenHash,
-      userId,
+    const token = await this.issueSession(userId, householdId);
+    await this.recordAudit(
       householdId,
-      expiresAt,
-    });
-
-    await this.auditRepo.append({
-      tenantId: householdId,
-      actorId: userId,
-      action: "AUTH_REGISTER",
-      entityType: "USER",
-      entityId: userId,
-      beforeSnapshot: null,
-      afterSnapshot: { email: req.email, displayName: req.displayName },
-      correlationId,
-      at: this.clock.now().toISOString(),
-    });
-
-    return {
-      token,
-      user: {
-        id: userId,
+      userId,
+      "AUTH_REGISTER",
+      userId,
+      {
         email: req.email,
         displayName: req.displayName,
       },
-      household: {
-        id: household.id,
-        name: household.name,
-        role: "OWNER",
-        scopes: ["READ", "CREATE", "UPDATE", "DELETE", "INVITE", "REVOKE", "AUDIT"],
-      },
-    };
-  }
-
-  async login(req: UserLoginRequest, correlationId = "system"): Promise<AuthSessionResponse> {
-    const user = await this.householdRepo.getUserByEmail(req.email);
-    if (!user) {
-      throw new AuthenticationError("Invalid email or password");
-    }
-
-    const now = this.clock.now();
-    if (user.lockoutUntil && user.lockoutUntil.getTime() > now.getTime()) {
-      const remainingSeconds = Math.ceil((user.lockoutUntil.getTime() - now.getTime()) / 1000);
-      throw new AccountLockedError(
-        `Account temporarily locked due to multiple failed attempts. Try again in ${remainingSeconds} seconds.`,
-        remainingSeconds,
-      );
-    }
-
-    const isMatch = this.verifyPassword(req.password, user.passwordHash);
-    if (!isMatch) {
-      const updatedUser = await this.householdRepo.recordLoginAttempt(user.id, false);
-      if (updatedUser.lockoutUntil && updatedUser.lockoutUntil.getTime() > now.getTime()) {
-        const remainingSeconds = Math.ceil(
-          (updatedUser.lockoutUntil.getTime() - now.getTime()) / 1000,
-        );
-        throw new AccountLockedError(
-          `Account locked after 5 failed login attempts. Try again in ${remainingSeconds} seconds.`,
-          remainingSeconds,
-        );
-      }
-      throw new AuthenticationError("Invalid email or password");
-    }
-
-    // Login successful: reset failed attempts
-    await this.householdRepo.recordLoginAttempt(user.id, true);
-
-    // Fetch user active household membership
-    const memberships = await this.householdRepo.getUserMemberships(user.id);
-    const targetHouseholdId = (req as { householdId?: string }).householdId;
-    const activeMembership = targetHouseholdId
-      ? memberships.find((m) => m.householdId === targetHouseholdId)
-      : memberships[memberships.length - 1];
-    if (!activeMembership) {
-      throw new AuthenticationError("User is not associated with any active household");
-    }
-
-    const household = await this.householdRepo.getHousehold(activeMembership.householdId);
-    if (!household) {
-      throw new AuthenticationError("Household not found");
-    }
-
-    const token = crypto.randomBytes(32).toString("hex");
-    const tokenHash = this.hashToken(token);
-    const expiresAt = new Date(this.clock.now().getTime() + 30 * 24 * 60 * 60 * 1000);
-
-    await this.householdRepo.createSession({
-      tokenHash,
-      userId: user.id,
-      householdId: household.id,
-      expiresAt,
-    });
-
-    await this.auditRepo.append({
-      tenantId: household.id,
-      actorId: user.id,
-      action: "AUTH_LOGIN",
-      entityType: "SESSION",
-      entityId: user.id,
-      beforeSnapshot: null,
-      afterSnapshot: { email: user.email },
       correlationId,
-      at: this.clock.now().toISOString(),
-    });
+    );
 
     return {
       token,
-      user: {
-        id: user.id,
-        email: user.email,
-        displayName: user.displayName,
-      },
+      user: { id: userId, email: req.email, displayName: req.displayName },
+      household: { id: household.id, name: household.name, role: "OWNER", scopes: OWNER_SCOPES },
+    };
+  }
+
+  /** Authenticates a user, enforcing 5-failure temporary lockout. */
+  async login(req: UserLoginRequest, correlationId = "system"): Promise<AuthSessionResponse> {
+    const user = await this.repo.getUserByEmail(req.email);
+    if (!user) throw new AuthenticationError("Invalid email or password");
+
+    const now = this.clock.now();
+    this.ensureNotLocked(
+      user.lockoutUntil,
+      now,
+      "Account temporarily locked due to multiple failed attempts",
+    );
+    await this.verifyCredentialsOrLock(user, req.password, now);
+
+    const activeMembership = await this.resolveLoginMembership(user.id, req.householdId);
+    const household = await this.repo.getHousehold(activeMembership.householdId);
+    if (!household) throw new AuthenticationError("Household not found");
+
+    const token = await this.issueSession(user.id, household.id);
+    await this.recordAudit(
+      household.id,
+      user.id,
+      "AUTH_LOGIN",
+      user.id,
+      { email: user.email },
+      correlationId,
+    );
+
+    return {
+      token,
+      user: { id: user.id, email: user.email, displayName: user.displayName },
       household: {
         id: household.id,
         name: household.name,
@@ -235,38 +142,29 @@ export class AuthService {
     };
   }
 
+  /** Validates an opaque bearer session token and checks active membership. */
   async validateSession(token: string): Promise<{
     user: { id: string; email: string; displayName: string };
     household: { id: string; name: string; role: "OWNER" | "MEMBER"; scopes: string[] };
   }> {
     const tokenHash = this.hashToken(token);
-    const session = await this.householdRepo.getSession(tokenHash);
-    if (!session) {
-      throw new AuthenticationError("Session expired or invalid");
-    }
+    const session = await this.repo.getSession(tokenHash);
+    if (!session) throw new AuthenticationError("Session expired or invalid");
 
-    const user = await this.householdRepo.getUserById(session.userId);
-    if (!user) {
-      throw new AuthenticationError("User not found");
-    }
+    const user = await this.repo.getUserById(session.userId);
+    if (!user) throw new AuthenticationError("User not found");
 
-    const membership = await this.householdRepo.getMembership(session.householdId, session.userId);
+    const membership = await this.repo.getMembership(session.householdId, session.userId);
     if (!membership || membership.status !== "ACTIVE") {
-      await this.householdRepo.deleteSession(tokenHash);
+      await this.repo.deleteSession(tokenHash);
       throw new AuthenticationError("Membership has been revoked or is inactive");
     }
 
-    const household = await this.householdRepo.getHousehold(session.householdId);
-    if (!household) {
-      throw new AuthenticationError("Household not found");
-    }
+    const household = await this.repo.getHousehold(session.householdId);
+    if (!household) throw new AuthenticationError("Household not found");
 
     return {
-      user: {
-        id: user.id,
-        email: user.email,
-        displayName: user.displayName,
-      },
+      user: { id: user.id, email: user.email, displayName: user.displayName },
       household: {
         id: household.id,
         name: household.name,
@@ -276,46 +174,152 @@ export class AuthService {
     };
   }
 
+  /** Revokes a single bearer session token. */
   async logout(token: string): Promise<void> {
-    const tokenHash = this.hashToken(token);
-    await this.householdRepo.deleteSession(tokenHash);
+    await this.repo.deleteSession(this.hashToken(token));
   }
 
+  /** Rotates a user's password after current password verification and revokes all sessions. */
   async changePassword(
     userId: string,
     currentPassword: string,
     newPassword: string,
     correlationId = "system",
   ): Promise<void> {
-    const user = await this.householdRepo.getUserById(userId);
-    if (!user) {
-      throw new AuthenticationError("User not found");
-    }
-
-    const validCurrent = await this.verifyPassword(currentPassword, user.passwordHash);
-    if (!validCurrent) {
+    const user = await this.repo.getUserById(userId);
+    if (!user) throw new AuthenticationError("User not found");
+    if (!this.verifyPassword(currentPassword, user.passwordHash)) {
       throw new AuthenticationError("Current password is incorrect");
     }
+    this.validateNewPassword(newPassword);
 
-    if (newPassword.length < 8) {
-      throw new ValidationError("New password must be at least 8 characters long");
+    await this.repo.updateUserPassword(user.id, this.hashPassword(newPassword));
+    await this.repo.deleteUserSessions(user.id);
+    await this.recordAudit(
+      user.id,
+      user.id,
+      "AUTH_PASSWORD_CHANGE",
+      user.id,
+      { changedAt: this.clock.now().toISOString() },
+      correlationId,
+    );
+  }
+
+  private validateNewPassword(password: string): void {
+    if (password.length < 8) {
+      throw new ValidationError("Password must be at least 8 characters");
     }
+    if (COMMON_PASSWORDS.has(password.toLowerCase())) {
+      throw new ValidationError("Password is too common or easily guessed");
+    }
+  }
 
-    const newPasswordHash = await this.hashPassword(newPassword);
-    await this.householdRepo.updateUserPassword(user.id, newPasswordHash);
+  private ensureNotLocked(lockoutUntil: Date | null, now: Date, prefix: string): void {
+    if (lockoutUntil && lockoutUntil.getTime() > now.getTime()) {
+      const remainingSeconds = Math.ceil((lockoutUntil.getTime() - now.getTime()) / 1000);
+      throw new AccountLockedError(
+        `${prefix}. Try again in ${remainingSeconds} seconds.`,
+        remainingSeconds,
+      );
+    }
+  }
 
-    // Invalidate all active sessions for this user across all households
-    await this.householdRepo.deleteUserSessions(user.id);
+  private async verifyCredentialsOrLock(
+    user: UserRecord,
+    password: string,
+    now: Date,
+  ): Promise<void> {
+    if (!this.verifyPassword(password, user.passwordHash)) {
+      const updated = await this.repo.recordLoginAttempt(user.id, false);
+      this.ensureNotLocked(
+        updated.lockoutUntil,
+        now,
+        "Account locked after 5 failed login attempts",
+      );
+      throw new AuthenticationError("Invalid email or password");
+    }
+    await this.repo.recordLoginAttempt(user.id, true);
+  }
 
-    // Record audit event
+  private async resolveLoginMembership(
+    userId: string,
+    targetHouseholdId?: string,
+  ): Promise<MembershipRecord> {
+    const memberships = await this.repo.getUserMemberships(userId);
+    const active = targetHouseholdId
+      ? memberships.find((m) => m.householdId === targetHouseholdId)
+      : memberships[memberships.length - 1];
+    if (!active) {
+      throw new AuthenticationError("User is not associated with any active household");
+    }
+    return active;
+  }
+
+  private async issueSession(userId: string, householdId: string): Promise<string> {
+    const token = crypto.randomBytes(32).toString("hex");
+    const expiresAt = new Date(this.clock.now().getTime() + SESSION_TTL_MS);
+    await this.repo.createSession({
+      tokenHash: this.hashToken(token),
+      userId,
+      householdId,
+      expiresAt,
+    });
+    return token;
+  }
+
+  private buildDefaultHousehold(householdId: string, req: UserRegisterRequest) {
+    return {
+      id: householdId,
+      name: req.householdName,
+      location: req.location,
+      members: [
+        {
+          id: crypto.randomUUID(),
+          name: req.displayName,
+          ageGroup: "adult" as const,
+          sensitiveFlags: {
+            child: false,
+            olderAdult: false,
+            respiratoryCondition: false,
+            pregnancy: false,
+          },
+          commuteMode: "metro",
+          commuteDistanceKm: 10,
+        },
+      ],
+      rooms: [
+        {
+          id: crypto.randomUUID(),
+          name: "Living Room",
+          volumeM3: 45,
+          hasPurifier: true,
+          purifierCadrM3h: 300,
+          windowsHabit: "closed" as const,
+        },
+      ],
+      cookingFuel: "lpg" as const,
+      aiPersonalizationConsent: true,
+      shareWithCommunityConsent: false,
+      preferredLanguage: "en" as const,
+    };
+  }
+
+  private async recordAudit(
+    tenantId: string,
+    actorId: string,
+    action: string,
+    entityId: string,
+    afterSnapshot: Record<string, unknown>,
+    correlationId: string,
+  ): Promise<void> {
     await this.auditRepo.append({
-      tenantId: user.id,
-      actorId: user.id,
-      action: "AUTH_PASSWORD_CHANGE",
-      entityType: "USER",
-      entityId: user.id,
+      tenantId,
+      actorId,
+      action,
+      entityType: action === "AUTH_LOGIN" ? "SESSION" : "USER",
+      entityId,
       beforeSnapshot: null,
-      afterSnapshot: { changedAt: this.clock.now().toISOString() },
+      afterSnapshot,
       correlationId,
       at: this.clock.now().toISOString(),
     });

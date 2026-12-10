@@ -218,7 +218,7 @@ describe("AuthService (FR-1, FR-13, Pillar 3 Security)", () => {
     // 3. Short new password
     await expect(
       authService.changePassword(reg.user.id, "OriginalPassword123!", "short"),
-    ).rejects.toThrow("New password must be at least 8 characters long");
+    ).rejects.toThrow("Password must be at least 8 characters");
 
     // 4. Valid password change
     await authService.changePassword(
@@ -289,9 +289,8 @@ describe("AuthService (FR-1, FR-13, Pillar 3 Security)", () => {
     const loginRes = await authService.login({
       email: "multihousehold@delhi.local",
       password: "StrongPassword123!",
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       householdId: reg.household.id,
-    } as unknown as { email: string; password: string });
+    });
     expect(loginRes.household.id).toBe(reg.household.id);
   });
 });

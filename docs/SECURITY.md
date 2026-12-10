@@ -70,6 +70,13 @@ High-stakes and irreversible operations enforce step-up re-authentication, expli
    - Requires HTTP Header `x-confirm-action: true` (or body `confirmAction: true`).
    - Guarded by `requirePermission("REVOKE")`.
    - Transitions invitation status to `REVOKED` with `revokedAt` timestamp, rendering the token unusable.
+6. **Community Advisory Broadcast Approval (`POST /api/v1/community/:id/advisories/:advId/approve`)**:
+   - Requires active `COMMUNITY_ADMIN` role membership in the target community (`CommunityService.requireCommunityAdmin`).
+   - Requires HTTP Header `x-confirm-action: true` (or body `confirmAction: true`) before outbox fan-out.
+   - Protected by per-route rate limiting (`20 req/min`) and append-only audit trail logging (`ADVISORY_APPROVE`).
+7. **Credential & Rate-Limit Hardening**:
+   - URL query parameter credentials (`?stepUpPassword=...`) are explicitly rejected with HTTP 400 to eliminate proxy/server log exposure.
+   - Rate limiters protect `/api/*` globally, auth routes (`/register`, `/login`, `/password`), `/api/v1/ai/*` endpoints, and sensitive household/community operations.
 
 ---
 

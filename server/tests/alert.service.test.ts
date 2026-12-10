@@ -5,6 +5,7 @@ import { MemoryHouseholdRepository } from "../src/repositories/memory/memoryHous
 import { MemoryOutboxRepository } from "../src/repositories/memory/memoryOutboxRepo.js";
 import { MemoryAuditRepository } from "../src/repositories/memory/memoryAuditRepo.js";
 import { AlertService } from "../src/services/alert.service.js";
+import type { AirQualityProvider } from "../src/core/ports/airProvider.js";
 
 describe("AlertService (FR-15, Thresholds, Ack, Escalation)", () => {
   let clock: FakeClock;
@@ -106,8 +107,7 @@ describe("AlertService (FR-15, Thresholds, Ack, Escalation)", () => {
       householdRepo,
       outboxRepo,
       auditRepo,
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      customProvider as any,
+      { name: "SeriesProvider", ...customProvider } as unknown as AirQualityProvider,
       clock,
     );
     const alerts = await customAlertService.evaluateAlertsForHousehold(householdId);
@@ -123,8 +123,7 @@ describe("AlertService (FR-15, Thresholds, Ack, Escalation)", () => {
       householdRepo,
       outboxRepo,
       auditRepo,
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      emptyProvider as any,
+      { name: "EmptyProvider", ...emptyProvider } as unknown as AirQualityProvider,
       clock,
     );
     const alerts = await customAlertService.evaluateAlertsForHousehold(householdId);
@@ -149,5 +148,21 @@ describe("AlertService (FR-15, Thresholds, Ack, Escalation)", () => {
     );
     const alerts = await alertService.evaluateAlertsForHousehold(noPrefHouseholdId);
     expect(alerts.length).toBe(1);
+  });
+
+  it("retrieves and updates household alert preferences", async () => {
+    const updated = await alertService.updatePreference(householdId, {
+      householdId,
+      enabled: true,
+      aqiThreshold: 150,
+      coGuardianEmail: "partner@delhi.local",
+      coGuardianConsent: true,
+      deliveryChannel: "email",
+    });
+    expect(updated.aqiThreshold).toBe(150);
+
+    const fetched = await alertService.getPreference(householdId);
+    expect(fetched.aqiThreshold).toBe(150);
+    expect(fetched.coGuardianEmail).toBe("partner@delhi.local");
   });
 });

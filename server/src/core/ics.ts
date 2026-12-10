@@ -88,6 +88,7 @@ export function foldLine(line: string): string {
 export function generateIcsCalendar(
   events: CalendarEvent[],
   prodId = "-//VayuMitra//Air Quality Assistant//EN",
+  dtStampIso?: string,
 ): string {
   const lines: string[] = [
     "BEGIN:VCALENDAR",
@@ -97,7 +98,8 @@ export function generateIcsCalendar(
     "METHOD:PUBLISH",
   ];
 
-  const nowStamp = formatIcsDate(new Date().toISOString());
+  const stampSource = dtStampIso ?? events[0]?.startIso ?? "2026-01-01T00:00:00.000Z";
+  const nowStamp = formatIcsDate(stampSource);
 
   for (const event of events) {
     lines.push("BEGIN:VEVENT");

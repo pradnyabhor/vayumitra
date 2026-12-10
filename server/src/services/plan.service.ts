@@ -1,7 +1,14 @@
 import { Clock } from "../core/ports/clock.js";
 import { AirQualityProvider, AirForecastResponse } from "../core/ports/airProvider.js";
-import { HouseholdRepository } from "../repositories/ports/householdRepo.js";
+import {
+  ActionLogRepository,
+  HouseholdProfileRepository,
+  MembershipRepository,
+} from "../repositories/ports/householdRepo.js";
 import { AuditRepository } from "../repositories/ports/auditRepo.js";
+
+/** Minimal ISP repository contract required by PlanService. */
+export type PlanRepoPort = HouseholdProfileRepository & MembershipRepository & ActionLogRepository;
 import {
   buildDailyPlan,
   HouseholdContext,
@@ -83,9 +90,12 @@ function formatCards(generated: EngineActionCard[], completedSet: Set<string>): 
   }));
 }
 
+/**
+ * Generates deterministic daily action plans, logs completed actions, and exports RFC 5545 calendars.
+ */
 export class PlanService {
   constructor(
-    private householdRepo: HouseholdRepository,
+    private householdRepo: PlanRepoPort,
     private auditRepo: AuditRepository,
     private airProvider: AirQualityProvider,
     private clock: Clock,
@@ -184,6 +194,6 @@ export class PlanService {
       };
     });
 
-    return generateIcsCalendar(events);
+    return generateIcsCalendar(events, undefined, now.toISOString());
   }
 }

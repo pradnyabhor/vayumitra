@@ -98,8 +98,7 @@ describe("OutboxService (Pillar 4 Efficiency, Mutex, Dead-letter)", () => {
     expect(sent).toBe(true);
 
     // 2. In-process mutex short-circuits overlapping dispatches
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (outboxService as any).inProcessDispatching = true;
+    (outboxService as unknown as { inProcessDispatching: boolean }).inProcessDispatching = true;
     const inProcessRes = await outboxService.processOutbox(10);
     expect(inProcessRes.processed).toBe(0);
     expect(inProcessRes.sent).toBe(0);

@@ -32,8 +32,7 @@
     {
       "files": ["server/src/routes/**/*.ts"],
       "rules": {
-        "max-lines": ["error", { "max": 250, "skipBlankLines": true, "skipComments": true }],
-        "max-lines-per-function": "off"
+        "max-lines": ["error", { "max": 250, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
@@ -55,23 +54,7 @@
       }
     },
     {
-      "files": [
-        "server/src/services/**/*.ts",
-        "server/src/adapters/**/*.ts",
-        "server/src/ai/**/*.ts"
-      ],
-      "rules": {
-        "max-lines-per-function": "off",
-        "complexity": "off"
-      }
-    },
-    {
-      "files": [
-        "server/scripts/**/*.ts",
-        "shared/src/**/*.ts",
-        "web/src/**/*.tsx",
-        "web/src/**/*.ts"
-      ],
+      "files": ["server/scripts/**/*.ts", "web/src/**/*.tsx", "web/src/**/*.ts"],
       "rules": {
         "max-lines": "off",
         "max-lines-per-function": "off",

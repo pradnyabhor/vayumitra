@@ -1,4 +1,4 @@
-import { Router, Request, Response } from "express";
+import { Router, Request, Response, NextFunction } from "express";
 import {
   AskVayuRequestSchema,
   MythCheckRequestSchema,
@@ -7,61 +7,59 @@ import {
 } from "shared";
 import { buildCoarsenedFacts } from "../ai/factsBuilder.js";
 import { Container } from "../container.js";
+import { createRateLimiter } from "../middleware/rateLimit.js";
 
+/** Creates the GenAI router with strict per-user/IP rate limits and schema validation. */
 export function createAiRouter(container: Container): Router {
   const router = Router();
   const aiService = container.aiClient;
+  const aiLimiter = createRateLimiter({
+    maxRequests: 30,
+    windowSeconds: 60,
+    nowMs: () => container.clock.now().getTime(),
+  });
 
-  router.post("/ask", async (req: Request, res: Response, next) => {
+  router.use(aiLimiter);
+
+  router.post("/ask", async (req: Request, res: Response, next: NextFunction) => {
     try {
       const parsed = AskVayuRequestSchema.parse(req.body);
       const lat = parsed.location?.lat ?? 28.6139;
       const lng = parsed.location?.lng ?? 77.209;
-      const airNow = await container.airProvider.getCurrent({
-        name: "Delhi",
-        lat,
-        lng,
-      });
+      const airNow = await container.airProvider.getCurrent({ name: "Delhi", lat, lng });
 
-      // Fetch active user household if authenticated
-      let profile = null;
-      if (req.household?.id) {
-        profile = await container.householdRepo.getHousehold(req.household.id);
-      }
-
+      const profile = req.household?.id
+        ? await container.householdRepo.getHousehold(req.household.id)
+        : null;
       const facts = buildCoarsenedFacts(airNow, profile);
-      const response = await aiService.askVayu(parsed, facts);
-      res.json(response);
+      res.json(await aiService.askVayu(parsed, facts));
     } catch (err) {
       next(err);
     }
   });
 
-  router.post("/myth-check", async (req: Request, res: Response, next) => {
+  router.post("/myth-check", async (req: Request, res: Response, next: NextFunction) => {
     try {
       const parsed = MythCheckRequestSchema.parse(req.body);
-      const response = await aiService.mythCheck(parsed);
-      res.json(response);
+      res.json(await aiService.mythCheck(parsed));
     } catch (err) {
       next(err);
     }
   });
 
-  router.post("/draft-advisory", async (req: Request, res: Response, next) => {
+  router.post("/draft-advisory", async (req: Request, res: Response, next: NextFunction) => {
     try {
       const parsed = DraftAdvisoryRequestSchema.parse(req.body);
-      const response = await aiService.draftAdvisory(parsed);
-      res.json(response);
+      res.json(await aiService.draftAdvisory(parsed));
     } catch (err) {
       next(err);
     }
   });
 
-  router.post("/draft-complaint", async (req: Request, res: Response, next) => {
+  router.post("/draft-complaint", async (req: Request, res: Response, next: NextFunction) => {
     try {
       const parsed = DraftComplaintRequestSchema.parse(req.body);
-      const response = await aiService.draftComplaint(parsed);
-      res.json(response);
+      res.json(await aiService.draftComplaint(parsed));
     } catch (err) {
       next(err);
     }

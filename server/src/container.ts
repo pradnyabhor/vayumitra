@@ -32,6 +32,7 @@ import { CommunityService } from "./services/community.service.js";
 import { AlertService } from "./services/alert.service.js";
 import { OutboxService, ConsoleEmailSender } from "./services/outbox.service.js";
 import { AuditService } from "./services/audit.service.js";
+import { AnalyticsService } from "./services/analytics.service.js";
 import { DemoService } from "./services/demo.service.js";
 import type { EmailSender } from "./core/ports/emailSender.js";
 import type { AiClient } from "./core/ports/aiClient.js";
@@ -59,6 +60,7 @@ export interface Container {
   alertService: AlertService;
   outboxService: OutboxService;
   auditService: AuditService;
+  analyticsService: AnalyticsService;
   demoService: DemoService;
 }
 
@@ -161,6 +163,7 @@ function createDefaultServices(
     clock,
   );
   const outboxService = new OutboxService(repos.outboxRepo, core.emailSender, clock);
+  const analyticsService = new AnalyticsService(repos.householdRepo, core.auditService, clock);
   const demoService = new DemoService(
     clock instanceof FakeClock ? clock : new FakeClock(),
     providers.scenario,
@@ -175,6 +178,7 @@ function createDefaultServices(
     communityService,
     alertService,
     outboxService,
+    analyticsService,
     demoService,
   };
 }

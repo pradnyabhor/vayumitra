@@ -134,8 +134,8 @@ export const ActionCardItem: React.FC<ActionCardItemProps> = ({ action, onToggle
 
         <button
           type="button"
-          onClick={() => window.open(`/api/v1/plan/calendar.ics?actionId=${action.id}`, "_blank")}
-          className="flex-shrink-0 p-2 text-slate-500 hover:text-emerald-700 hover:bg-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          onClick={() => window.open(`/api/v1/plan/export.ics?actionId=${action.id}`, "_blank")}
+          className="min-w-[44px] min-h-[44px] flex items-center justify-center flex-shrink-0 p-2 text-slate-500 hover:text-emerald-700 hover:bg-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
           title="Add to calendar (.ics)"
           aria-label={`Add ${action.title} to calendar`}
         >

@@ -18,7 +18,16 @@ import type {
   AirForecastResponse,
 } from "../src/core/ports/airProvider.js";
 import type { AuditRepository } from "../src/repositories/ports/auditRepo.js";
-import type { HouseholdRepository } from "../src/repositories/ports/householdRepo.js";
+import type {
+  ActionLogRepository,
+  AlertPreferenceRepository,
+  HouseholdProfileRepository,
+  HouseholdRepository,
+  InvitationRepository,
+  MembershipRepository,
+  SessionRepository,
+  UserRepository,
+} from "../src/repositories/ports/householdRepo.js";
 import type { AirNowResponse } from "shared";
 
 /**
@@ -167,6 +176,23 @@ describe("SOLID Principles Architectural Verification (Pillar 2 - 100% Coverage)
       // Clock exposes strictly now()
       const clock: Clock = new FakeClock();
       expect(typeof clock.now).toBe("function");
+
+      // Composite HouseholdRepository cleanly segregates into 7 fine-grained ISP sub-ports
+      const fullRepo: HouseholdRepository = new MemoryHouseholdRepository(clock);
+      const profilePort: HouseholdProfileRepository = fullRepo;
+      const userPort: UserRepository = fullRepo;
+      const sessionPort: SessionRepository = fullRepo;
+      const memberPort: MembershipRepository = fullRepo;
+      const invitePort: InvitationRepository = fullRepo;
+      const logPort: ActionLogRepository = fullRepo;
+      const alertPort: AlertPreferenceRepository = fullRepo;
+      expect(typeof profilePort.getHousehold).toBe("function");
+      expect(typeof userPort.getUserByEmail).toBe("function");
+      expect(typeof sessionPort.getSession).toBe("function");
+      expect(typeof memberPort.getMembership).toBe("function");
+      expect(typeof invitePort.createInvitation).toBe("function");
+      expect(typeof logPort.getActionLogs).toBe("function");
+      expect(typeof alertPort.getAlertPreference).toBe("function");
     });
   });
 
@@ -176,6 +202,7 @@ describe("SOLID Principles Architectural Verification (Pillar 2 - 100% Coverage)
       // Container wires concrete implementations to domain services at composition root
       expect(container.householdRepo).toBeDefined();
       expect(container.auditRepo).toBeDefined();
+      expect(container.analyticsService).toBeDefined();
       expect(container.outboxRepo).toBeDefined();
       expect(container.airProvider).toBeDefined();
       expect(container.clock).toBeDefined();

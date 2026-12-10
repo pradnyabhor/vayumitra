@@ -8,6 +8,7 @@ import { config } from "./config.js";
 import { container } from "./container.js";
 import { securityHeadersMiddleware } from "./middleware/securityHeaders.js";
 import { requestIdMiddleware } from "./middleware/requestId.js";
+import { createRateLimiter } from "./middleware/rateLimit.js";
 import { errorHandlerMiddleware } from "./middleware/errorHandler.js";
 import { createRootRouter } from "./routes/index.js";
 import { seedDemoData } from "./services/demoSeed.js";
@@ -24,6 +25,14 @@ export function createApp(c = container) {
   app.use(cors());
   app.use(securityHeadersMiddleware);
   app.use(express.json({ limit: "1mb" }));
+  app.use(
+    "/api",
+    createRateLimiter({
+      maxRequests: 300,
+      windowSeconds: 60,
+      nowMs: () => c.clock.now().getTime(),
+    }),
+  );
 
   // OpenAPI 3.0 specification endpoint (§7 Code Quality & Architecture)
   const candidateDocPaths = [

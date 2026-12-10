@@ -52,7 +52,7 @@ export const Header: React.FC<HeaderProps> = ({
             <label htmlFor="language-select" className="sr-only">
               Select Language
             </label>
-            <div className="flex items-center gap-1 px-1.5 sm:px-2 py-1 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-700 min-h-[36px] sm:min-h-[40px]">
+            <div className="flex items-center gap-1 px-1.5 sm:px-2 py-1 text-xs font-medium rounded-lg border border-slate-200 bg-white text-slate-700 min-h-[44px] min-w-[44px]">
               <Globe className="w-3.5 h-3.5 text-slate-500 flex-shrink-0" aria-hidden="true" />
               <select
                 id="language-select"
@@ -71,7 +71,7 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             onClick={cycleFontScale}
             type="button"
-            className="min-h-[36px] min-w-[36px] sm:min-h-[40px] px-2 sm:px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 flex items-center justify-center gap-1 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            className="min-h-[44px] min-w-[44px] px-2 sm:px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 flex items-center justify-center gap-1 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             aria-label={`${t("a11y.fontScale")} is ${fontScale}. Click to cycle size`}
           >
             <ZoomIn className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />
@@ -82,7 +82,8 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             onClick={toggleHighContrast}
             type="button"
-            className={`min-h-[36px] min-w-[36px] sm:min-h-[40px] px-2 sm:px-2.5 py-1.5 text-xs font-semibold rounded-lg border flex items-center justify-center gap-1 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-colors ${
+            aria-pressed={highContrast}
+            className={`min-h-[44px] min-w-[44px] px-2 sm:px-2.5 py-1.5 text-xs font-semibold rounded-lg border flex items-center justify-center gap-1 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-colors ${
               highContrast
                 ? "bg-yellow-400 text-black border-yellow-500 font-bold"
                 : "border-slate-200 text-slate-700 hover:bg-slate-100"
